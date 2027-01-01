@@ -31,6 +31,42 @@ router = Router({"local_example": LocalExample()})
 
 Cet exemple illustre le contrat local ; ce n'est pas un adaptateur de production. La CLI et le serveur MCP ne découvrent **pas** automatiquement les nouvelles classes. Il faut les y brancher explicitement pour les exposer. Déclarez les capacités réelles : le routage peut écarter l'extraction avant tout appel.
 
+### Essayer un serveur Chat Completions local
+
+Démarrez [Ollama](https://docs.ollama.com/api/openai-compatibility) avec `ollama serve` si nécessaire.
+Vérifiez avec `ollama list` que `gemma3:1b` est installé ou choisissez un autre modèle de texte installé.
+Activez `trust_local=True` uniquement après avoir vérifié que le serveur et le modèle
+fonctionnent en local sans transmettre les données. Exécutez cet exemple Python à la racine du dépôt.
+
+```python
+from contracts import DelegationRequest, RoutingConstraints
+from execution import execute
+from gateway import Settings
+from providers.compatible import CompatibleProvider
+from routing import ManualPolicy, Router
+
+provider = CompatibleProvider("http://127.0.0.1:11434/v1", "gemma3:1b", trust_local=True)
+request = DelegationRequest(
+    "Reply with OK.", constraints=RoutingConstraints(privacy_mode="local_only")
+)
+result, trace = execute(
+    request, Router({provider.name: provider}), ManualPolicy(provider.name),
+    Settings(max_output_tokens=64, timeout_seconds=30),
+)
+print(result.answer if result else trace.error_code)
+```
+
+Seul l’appel à `execute` envoie la tâche fictive. Le serveur doit accepter
+`POST /chat/completions` avec `max_tokens` sans diffusion en continu.
+Le délai s’applique aux opérations réseau. L’adaptateur ne suit aucune redirection,
+ne relance pas la requête et ne propose ni découverte de modèles ni extraction structurée.
+La ligne de commande et les évaluations hors ligne restent inchangées.
+
+Pour un service externe, indiquez la racine HTTPS et le modèle, omettez `trust_local`
+et passez si nécessaire une clé dédiée via `api_key` depuis une variable d’environnement.
+N’autorisez le traitement externe dans les règles de routage que si les données
+peuvent quitter la machine.
+
 ## Ajouter une politique de routage
 
 `Router.route(request, policy)` accepte un objet `RoutingPolicy` après filtrage des contraintes. `rank` reçoit seulement les noms admissibles et renvoie une liste ordonnée non vide, des codes de raison et des poids :

@@ -31,6 +31,40 @@ router = Router({"local_example": LocalExample()})
 
 This is a local contract example, not a production adapter. The built-in CLI/MCP provider loader does **not** discover arbitrary classes automatically; wire a new adapter there only if you want it exposed through those entry points. Report capabilities truthfully: routing may reject extraction before calling the provider.
 
+### Try a local Chat Completions server
+
+Start [Ollama](https://docs.ollama.com/api/openai-compatibility) with `ollama serve` if needed.
+Use `ollama list` to check that `gemma3:1b` is installed, or substitute another installed text model.
+Only set `trust_local=True` after confirming that the listener and model run locally without forwarding.
+Run this Python example from the repository root.
+
+```python
+from contracts import DelegationRequest, RoutingConstraints
+from execution import execute
+from gateway import Settings
+from providers.compatible import CompatibleProvider
+from routing import ManualPolicy, Router
+
+provider = CompatibleProvider("http://127.0.0.1:11434/v1", "gemma3:1b", trust_local=True)
+request = DelegationRequest(
+    "Reply with OK.", constraints=RoutingConstraints(privacy_mode="local_only")
+)
+result, trace = execute(
+    request, Router({provider.name: provider}), ManualPolicy(provider.name),
+    Settings(max_output_tokens=64, timeout_seconds=30),
+)
+print(result.answer if result else trace.error_code)
+```
+
+The last call sends a synthetic task. Provider construction sends nothing.
+The server must accept non-streaming `POST /chat/completions` with `max_tokens`.
+The timeout applies to socket operations. There is no discovery, redirect, automatic
+retry or structured extraction. The adapter leaves the CLI and offline benchmarks unchanged.
+
+For an external service, use its HTTPS API root and model ID, omit `trust_local`,
+and pass a dedicated `api_key` from the environment if required. Use a routing
+policy that permits external processing only when the data may leave your machine.
+
 ## Add a routing policy
 
 `Router.route(request, policy)` accepts a `RoutingPolicy` object after filtering by constraints. `rank` receives only eligible provider names and returns a nonempty ordered list, reason codes, and score weights:
